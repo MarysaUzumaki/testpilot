@@ -1,61 +1,51 @@
-# TestPilot — change-impact analysis for Python test suites
+# TestPilot — анализ влияния изменений на тесты
 
-**Run only the tests your change can actually break.**
+**Запускай только те тесты, которые изменение действительно может сломать.**
 
-Large Python repositories have the opposite problem to small ones: a full `pytest` run
-takes minutes, so people skip it, or run it after pushing. TestPilot reads a git diff,
-walks the project's static import graph, and answers one question:
+В больших Python-репозиториях проблема обратная привычной: полный прогон `pytest` идёт минутами, поэтому его откладывают до пуша или пропускают совсем. TestPilot читает git diff, строит статический граф импортов проекта и отвечает на один вопрос:
 
-> Given these changes, which test files must run — and which changed modules have *no*
-> test covering them at all?
+> Какие тесты надо запустить для этих изменений, и какие изменённые модули не покрыты тестами вообще?
 
-The output is a Markdown report, a JSON payload for other tools, and a ready-to-use CI
-job matrix that splits the selected tests across shards.
+На выходе получается отчёт в Markdown, машинночитаемый JSON, самостоятельная HTML-страница и готовый CI-матрикс, который раскладывает выбранные тесты по шардам.
 
-## The problem it solves
+## Какую задачу решает
 
-| Approach | Cost | Misses |
+| Подход | Цена | Что пропускает |
 | --- | --- | --- |
-| Run the whole suite | slow, grows with repo size | — |
-| Run only tests whose *filename* matches the changed module | fast | every indirect dependency (`api → util → core`) |
-| **TestPilot: transitive importer closure** | fast | dynamic imports (`importlib`, plugin registries) |
+| Гонять весь набор | медленно, растёт вместе с репозиторием | ничего |
+| Выбирать тесты по совпадению имени файла | быстро | все косвенные зависимости (`api → util → core`) |
+| **TestPilot: транзитивный обход импортёров** | быстро | динамические импорты (`importlib`, реестры плагинов) |
 
-The "match by filename" heuristic is the common one and it is wrong in the very case that
-matters: you edit `core.py`, and the test that breaks is `test_api.py`, three import hops
-away. TestPilot computes that closure explicitly.
+Эвристика «сопоставить по имени» популярна и ошибается ровно в том случае, ради которого всё затевалось: правишь `core.py`, а падает `test_api.py`, до которого три шага импортов. TestPilot считает этот замыкающий набор явно.
 
-## What the user gets
+## Что получает пользователь
 
-Given a diff, TestPilot produces:
+По одному diff'у проект выдаёт:
 
-1. **A list of test files to run** — the transitive importers of every changed module,
-   restricted to test files. Nothing else runs.
-2. **An "untested changes" list** — changed modules that no test file transitively imports.
-   This is the highest-value output: it turns "CI is green" into "CI is green *and* covered".
-3. **Warnings** — deleted modules still referenced elsewhere, changed files that are not in
-   the import graph (new files, files outside the scanned roots).
-4. **A CI job matrix** — `{"include": [{"shard": 1, "tests": "tests/test_a.py …"}]}`.
+1. **Список тестовых файлов к запуску.** Это транзитивные импортёры всех изменённых модулей, отфильтрованные до тестов. Больше ничего не запускается.
+2. **Список непокрытых изменений.** Изменённые модули, которые не импортирует ни один тестовый файл. Это самый ценный вывод: он превращает «CI зелёный» в «CI зелёный и изменения покрыты».
+3. **Предупреждения.** Удалённые модули, на которые всё ещё кто-то ссылается; изменённые файлы вне графа импортов (новые файлы, файлы за пределами просмотренных каталогов).
+4. **CI-матрикс.** `{"include": [{"shard": 1, "tests": "tests/test_a.py …"}]}`.
 
-## Install and run
+## Установка и запуск
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 
-# analyse a saved patch
+# разобрать сохранённый патч
 testpilot --root . --diff changes.diff --out impact.md --json impact.json
 
-# or analyse commits directly
+# или разобрать коммиты напрямую
 testpilot --root . --git-range origin/main...HEAD --out impact.md
 
-# produce a sharded CI matrix and fail when a change has no test
+# получить шардированный CI-матрикс и упасть, если изменение без теста
 testpilot --root . --git-range HEAD~1..HEAD --matrix matrix.json --shards 2 --fail-on-uncovered
 ```
 
-Exit codes: `0` success, `1` bad input (missing file, bad git range, invalid arguments),
-`2` findings when `--fail-on-uncovered` was given.
+Коды возврата: `0` успех, `1` некорректный ввод (нет файла, плохой диапазон git, неверные аргументы), `2` найдено непокрытое изменение при включённом `--fail-on-uncovered`.
 
-### Example
+### Пример отчёта
 
 ```
 # TestPilot impact report
@@ -77,102 +67,81 @@ Exit codes: `0` success, `1` bad input (missing file, bad git range, invalid arg
 - `pkg.orphan`
 ```
 
-## How it works
+## Как это устроено
 
 ```
-             git diff                    source tree
+             git diff                    дерево исходников
                 │                            │
        ┌────────▼────────┐        ┌──────────▼──────────┐
-       │  diff.parse_diff │        │ graph.scan_sources  │
-       │  paths + lines   │        │ AST import extraction│
+       │ diff.parse_diff │        │ graph.scan_sources  │
+       │ пути и строки   │        │ импорты через AST   │
        └────────┬─────────┘        └──────────┬──────────┘
                 │                             │
                 └──────────┬──────────────────┘
-                  ┌────────▼─────────┐
-                  │ analyze.plan     │  transitive importer closure
-                  │ report.ImpactReport │  + coverage gap detection
-                  └────────┬─────────┘
+                  ┌────────▼─────────────┐
+                  │ analyze.plan         │  транзитивное замыкание
+                  │ report.ImpactReport  │  и поиск непокрытых мест
+                  └────────┬─────────────┘
                            │
         ┌──────────────────┼──────────────────┐
-   Markdown            JSON              CI matrix
+        │                  │                  │
+   Markdown              JSON             CI-матрикс
 ```
 
-1. `imports.parse_imports` walks the AST and emits every dotted name a module could refer
-   to, including relative imports resolved against the current package. Name candidates
-   (`from pkg import thing` → `pkg.thing`) are kept, then filtered against the set of real
-   modules, so attribute references do not pollute the graph.
-2. `graph.scan_sources` parses every `.py` file under the given roots and keeps the
-   file ↔ module mapping. Files with syntax errors or undecodable bytes are skipped, not
-   fatal: a half-finished branch should still produce a usable report.
-3. `graph.ImportGraph.importers_closure` walks the *reverse* edges breadth-first, which
-   gives the set of modules that transitively import a seed. Cycles terminate via a visited set.
-4. `analyze.plan` joins the two: changed paths → modules → closure → test files. Modules in
-   the closure with no test importer become the "untested changes" list.
+1. `imports.parse_imports` обходит AST и выдаёт все точечные имена, на которые модуль может ссылаться, включая относительные импорты, разрешённые относительно текущего пакета. Кандидаты по именам (`from pkg import thing` даёт `pkg.thing`) сохраняются, а потом отсекаются по набору реальных модулей, чтобы ссылки на атрибуты не засоряли граф.
+2. `graph.scan_sources` разбирает каждый `.py` в указанных каталогах и хранит соответствие «файл ↔ модуль». Файлы с синтаксической ошибкой или недекодируемыми байтами пропускаются, а не валят весь прогон: незаконченная ветка всё равно должна давать осмысленный отчёт.
+3. `graph.ImportGraph.importers_closure` идёт по **обратным** рёбрам в ширину и получает множество модулей, транзитивно импортирующих затравку. Циклы обрываются множеством посещённых.
+4. `analyze.plan` сводит всё вместе: изменённые пути, затем модули, затем замыкание, затем тестовые файлы. Модули из замыкания, которые не импортирует ни один тест, попадают в список непокрытых.
 
-Diff parsing is a small state machine over the unified-diff format. It handles new,
-deleted and renamed files, binary diffs, multi-hunk files, and the
-`\ No newline at end of file` marker, which must not shift line counters. Line numbers are
-recorded but the current selection strategy is file-level; they are emitted for tools that
-want finer granularity later.
+Разбор diff'а это небольшой автомат по формату unified diff. Он понимает новые, удалённые и переименованные файлы, бинарные diff'ы, файлы с несколькими хунками и маркер `\ No newline at end of file`, который не должен сдвигать счётчики строк. Номера строк сохраняются, но текущая стратегия отбора работает на уровне файла: они выведены для инструментов, которым позже понадобится более мелкая гранулярность.
 
 ## Quality CI
 
-`.github/workflows/quality-ci.yml` — four independent, named jobs. Each prints what it
-checks, with which command, and the full output:
+`.github/workflows/quality-ci.yml` — четыре независимые именованные задачи. Каждая пишет, что проверяет, какой командой, и полный вывод:
 
-| Job | Tool | What it proves |
+| Задача | Инструмент | Что доказывает |
 | --- | --- | --- |
-| `lint` | `ruff check` + `ruff format --check` | style and a broad set of correctness rules (unused code, shadowing, bugbear patterns) |
-| `types` | `mypy --strict` | the public interfaces and dataclasses actually type-check |
-| `unit-tests` | `pytest` with `--cov` | the analyzer behaves as specified — **82 tests, 97 % branch coverage** |
-| `self-analysis` | `testpilot` on its own PR diff | the project works on a real diff; fails if the PR changes a module with no covering test |
+| `lint` | `ruff check` и `ruff format --check` | стиль и широкий набор правил корректности: мёртвый код, затенение имён, паттерны из bugbear |
+| `types` | `mypy --strict` | публичные интерфейсы и dataclass'ы действительно проходят проверку типов |
+| `unit-tests` | `pytest` с `--cov` | анализатор ведёт себя как заявлено: **95 тестов, 97 % покрытия ветвей** |
+| `self-analysis` | `testpilot` на diff'е собственного PR | проект работает на настоящем diff'е и падает, если в PR есть модуль без теста |
 
-The last job is the interesting one: the project analyses itself. It fails the build when a
-change adds an untested module, which is exactly the property the tool sells.
+Последняя задача самая интересная: проект анализирует сам себя. Сборка краснеет, когда изменение добавляет непокрытый модуль, то есть ровно то свойство, которое инструмент и продаёт.
 
-Coverage threshold is enforced at 90 % in the workflow (`--cov-fail-under=90`), so the job
-goes red rather than quietly degrading.
+Порог покрытия зашит в workflow на 90 % через `--cov-fail-under=90`, поэтому задача краснеет, а не тихо деградирует.
 
 ## Project CI
 
-`.github/workflows/project-ci.yml` — runs on every push to `main` and on manual dispatch.
-It does real work and publishes a real artefact:
+`.github/workflows/project-ci.yml` запускается на каждый пуш в `main` и вручную. Он делает настоящую работу и публикует настоящий артефакт:
 
-1. Computes the diff against the previous commit and runs TestPilot over it.
-2. Writes `impact.md` (Markdown) and `impact.json` (machine-readable) into `artifacts/`.
-3. Builds a static HTML page from the JSON — the artefact a human actually opens.
-4. Generates the sharded job matrix and runs the selected tests in a fan-out job.
-5. Uploads everything as the `testpilot-impact-<sha>` artifact and appends the report to the
-   workflow run summary.
+1. Считает diff относительно предыдущего коммита и прогоняет TestPilot.
+2. Пишет `impact.md` (Markdown) и `impact.json` (машиночитаемо) в `artifacts/`.
+3. Собирает статическую HTML-страницу из JSON, именно её человек и открывает.
+4. Генерирует шардированный матрикс и запускает выбранные тесты в отдельной задаче.
+5. Загружает всё как артефакт `testpilot-impact-<sha>` и добавляет отчёт в сводку прогона.
 
-See [`SUBMISSION.md`](SUBMISSION.md) for the exact links to successful runs and artefacts.
+Точные ссылки на успешные прогоны и артефакты лежат в [`SUBMISSION.md`](SUBMISSION.md).
 
-## Repository layout
+## Структура репозитория
 
 ```
 src/testpilot/
-  imports.py   AST import extraction
-  graph.py     source scanning + import graph + importer closure
-  diff.py      unified-diff parser
-  analyze.py   diff + graph -> ImpactReport
-  report.py    Markdown / JSON / matrix rendering
-  cli.py       argument parsing, exit codes
-tests/         82 tests across 6 modules
+  imports.py   извлечение импортов через AST
+  graph.py     обход исходников, граф импортов, замыкание импортёров
+  diff.py      разбор unified diff
+  analyze.py   diff + граф -> ImpactReport
+  report.py    отрисовка Markdown, JSON и матрикса
+  cli.py       аргументы и коды возврата
+tests/         95 тестов в восьми модулях
 ```
 
-## Limitations, stated honestly
+## Ограничения, честно
 
-- **Dynamic imports are invisible.** `importlib.import_module("pkg.x")`, plugin
-  registries, and `__getattr__`-based lazy exports are not in the static graph. A module
-  reached only that way will look untested. This is a deliberate trade: static analysis is
-  deterministic, fast and needs no execution.
-- **Selection is file-level.** A change to a docstring selects the same tests as a change to
-  a function body. Line numbers are parsed to support future refinement.
-- **Monorepo roots must be declared.** Paths outside the scanned roots are reported as
-  warnings rather than silently ignored, so misconfiguration is visible.
-- **Name candidates widen the graph.** `from pkg import thing` also records `pkg.thing`.
-  If something is imported, it is more likely to be relevant than not.
+- **Динамические импорты не видны.** `importlib.import_module("pkg.x")`, реестры плагинов и ленивые экспорты через `__getattr__` в статический граф не попадают. Модуль, до которого достают только так, будет выглядеть непокрытым. Это осознанный размен: статический анализ детерминирован, быстр и ничего не исполняет.
+- **Отбор на уровне файла.** Изменение докстринга выбирает те же тесты, что и изменение тела функции. Номера строк разбираются, чтобы позже уточнить гранулярность.
+- **Каталоги нужно указывать.** Пути за пределами просмотренных каталогов попадают в предупреждения, а не игнорируются молча, поэтому ошибка конфигурации видна.
+- **Кандидаты по именам расширяют граф.** `from pkg import thing` записывает ещё и `pkg.thing`. Если что-то импортируется, оно скорее относится к делу, чем нет.
 
-## License
+## Лицензия
 
 MIT.

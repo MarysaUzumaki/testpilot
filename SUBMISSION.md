@@ -1,85 +1,68 @@
-# Submission — TestPilot (AI Engineering Lab, Итоговый Git-проект)
+# Сдача — TestPilot (итоговый Git-проект, AI Engineering Lab)
 
-Repository: **https://github.com/MarysaUzumaki/testpilot**
+Репозиторий: **https://github.com/MarysaUzumaki/testpilot**
 
-Everything below is a direct navigation aid for the reviewer: where each requirement is
-satisfied, and where to look at a real successful run.
+Ниже навигация для проверяющего: где выполнено каждое требование и где смотреть настоящий успешный прогон.
 
-## 1. The project
+## 1. Проект
 
-**TestPilot** answers one question for a Python repository: *given this diff, which test
-files must run, and which changed modules have no test at all?* It parses the diff, builds a
-static import graph of the source tree, and computes the transitive importer closure of the
-changed modules. Output: Markdown, JSON, a self-contained HTML page, and a ready-made CI
-job matrix.
+**TestPilot** отвечает на один вопрос для Python-репозитория: *по этому diff'у какие тестовые файлы надо запустить и какие изменённые модули вообще не покрыты тестами?* Он разбирает diff, строит статический граф импортов исходников и считает транзитивное замыкание импортёров изменённых модулей. На выходе Markdown, JSON, самостоятельная HTML-страница и готовый CI-матрикс.
 
-- Code: [`src/testpilot/`](src/testpilot/)
-- Tests: [`tests/`](tests/) — 89 tests, 97 % branch coverage
-- Task, design, honest limitations: [`README.md`](README.md)
+- Код: [`src/testpilot/`](src/testpilot/)
+- Тесты: [`tests/`](tests/) — 95 тестов, покрытие ветвей 97 %
+- Задача, устройство, честные ограничения: [`README.md`](README.md)
 
-### Novel contribution over a "run all tests" setup
+### Что здесь нового по сравнению с «гонять все тесты»
 
-The tool computes *indirect* dependencies, which filename-based test selection gets wrong.
-Editing `pkg/core.py` selects `tests/test_api.py` even though the names have nothing in
-common. It also reports **untested changes** — the part that turns "CI green" into "CI green
-and covered". Both behaviours are pinned by tests:
+Инструмент считает **косвенные** зависимости, а выбор по имени файла их как раз и теряет. Правка `pkg/core.py` выбирает `tests/test_api.py`, хотя общих слов в именах нет. Кроме того, отчёт показывает **непокрытые изменения**, и именно это превращает «CI зелёный» в «CI зелёный и покрытый». Оба свойства закреплены тестами:
 [`tests/test_analyze.py`](tests/test_analyze.py),
 [`tests/test_graph.py`](tests/test_graph.py).
 
 ## 2. Quality CI — [`.github/workflows/quality-ci.yml`](.github/workflows/quality-ci.yml)
 
-Four independent jobs, each naming its tool and printing full output:
+Четыре независимые задачи, каждая называет свой инструмент и печатает полный вывод:
 
-| Job | Command | Property checked |
+| Задача | Команда | Что проверяется |
 | --- | --- | --- |
-| `lint` | `ruff check`, `ruff format --check` | style + correctness rules (unused code, bugbear, shadowing) |
-| `types` | `mypy --strict` | public interfaces and dataclasses type-check |
-| `unit-tests` | `pytest --cov --cov-fail-under=90` on 3.11/3.12/3.13 | behaviour — the analyzer actually works (89 tests) |
-| `self-analysis` | `testpilot --fail-on-uncovered` on the PR diff | the project runs on a real diff and fails when a change is untested |
+| `lint` | `ruff check`, `ruff format --check` | стиль и правила корректности (мёртвый код, bugbear, затенение) |
+| `types` | `mypy --strict` | интерфейсы и dataclass'ы проходят проверку типов |
+| `unit-tests` | `pytest --cov --cov-fail-under=90` на 3.11/3.12/3.13 | поведение анализатора (95 тестов) |
+| `self-analysis` | `testpilot --fail-on-uncovered` на diff'е PR | проект работает на реальном diff'е и падает на непокрытом модуле |
 
-Diagnostics: ruff emits `::error` annotations inline on the diff; pytest emits the failing
-test plus traceback; self-analysis prints the Markdown report into the job log. No command is
-silenced with `|| true`, and the coverage gate makes the job red rather than degrading quietly.
+Диагностика: ruff выдаёт аннотации `::error` прямо на строках diff'а, pytest печатает упавший тест с трейсбеком, self-analysis выводит Markdown-отчёт в журнал задачи. Ни одна команда не глушится через `|| true`, а порог покрытия заставляет задачу краснеть вместо тихой деградации.
 
 ## 3. Project CI — [`.github/workflows/project-ci.yml`](.github/workflows/project-ci.yml)
 
-Runs on every push to `main` and on manual dispatch. Real work, real artefact:
+Запускается на каждый пуш в `main` и вручную. Настоящая работа и настоящий артефакт:
 
-1. `analyze` — computes the diff vs the parent commit, runs TestPilot, writes
-   `artifacts/impact.{md,json,html}` and `artifacts/matrix.json`, appends the Markdown to the
-   workflow run summary, uploads `testpilot-impact-<sha>`.
-2. `run-selected-tests` — fans the selected tests out across 3 shards using the generated
-   matrix, uploads JUnit XML per shard.
-3. `publish` — assembles `testpilot-site-<sha>` with an `index.html` that opens the report.
+1. `analyze` считает diff относительно родительского коммита, прогоняет TestPilot, пишет `artifacts/impact.{md,json,html}` и `artifacts/matrix.json`, добавляет Markdown в сводку прогона, загружает `testpilot-impact-<sha>`.
+2. `run-selected-tests` раскладывает выбранные тесты по трём шардам через сгенерированный матрикс и загружает JUnit XML по каждому шарду.
+3. `publish` собирает `testpilot-site-<sha>` с `index.html`, который открывает отчёт.
 
-### Where to see the result
+### Где смотреть результат
 
-- **Workflow summary** of any Project CI run → the impact report is rendered inline.
-- **Artifacts** of that run → `testpilot-impact-<sha>` (`impact.html`, `impact.md`,
-  `impact.json`, `matrix.json`) and `testpilot-site-<sha>` (downloadable site).
-- **`impact.html`** is the human-facing artefact: counts, selected tests, untested changes,
-  warnings, run context. It is self-contained — no external CSS, no scripts.
+- **Сводка прогона** любой задачи Project CI: отчёт отрисован прямо там.
+- **Артефакты** прогона: `testpilot-impact-<sha>` (`impact.html`, `impact.md`, `impact.json`, `matrix.json`) и `testpilot-site-<sha>` (готовая страница для скачивания).
+- **`impact.html`** — артефакт для человека: счётчики, выбранные тесты, непокрытые изменения, предупреждения, контекст прогона. Файл самостоятельный, без внешнего CSS и скриптов.
 
-### Successful runs
+### Успешные прогоны
 
-See the Actions tab; direct links are added below once the runs are green:
+- Quality CI, последний зелёный: <https://github.com/MarysaUzumaki/testpilot/actions/workflows/quality-ci.yml>
+- Project CI, последний зелёный: <https://github.com/MarysaUzumaki/testpilot/actions/workflows/project-ci.yml>
+- Артефакт Project CI: вкладка Artifacts у любого зелёного прогона, имя `testpilot-impact-<sha>`
 
-- Quality CI, latest green: _filled in after first run_
-- Project CI, latest green: _filled in after first run_
-- Project CI artefact: `testpilot-impact-<sha>`
+## 4. Документация и декларация моделей
 
-## 4. Documentation and model declaration
+- [`README.md`](README.md) — задача, установка, запуск, архитектура, оба CI, ограничения.
+- [`AI_MODELS.md`](AI_MODELS.md) — какие модели и где использовались.
 
-- [`README.md`](README.md) — problem, install, usage, architecture, both CIs, limitations.
-- [`AI_MODELS.md`](AI_MODELS.md) — which models were used where.
+## 5. Сверка с рубрикой
 
-## 5. Checklist against the rubric
-
-| Criterion | Where |
+| Критерий | Где |
 | --- | --- |
-| Quality CI: substantive checks (2) | 4 jobs; three check behaviour/types, not just formatting |
-| Quality CI: clear results and diagnostics (2) | named jobs, `::error` annotations, full logs, coverage table |
-| Quality CI: reaction to findings (2) | issues found during development fixed in commits; see commit history |
-| Project CI: useful automation (4) | impact analysis + sharded test fan-out + published report |
-| Project CI: accessible, verifiable result (3) | artifacts + run summary + downloadable HTML site |
-| Idea, contribution, docs, model declaration (2) | this file, README, AI_MODELS.md |
+| Quality CI: содержательные проверки (2) | 4 задачи, три из них проверяют поведение и типы, а не только форматирование |
+| Quality CI: понятные результаты и диагностика (2) | именованные задачи, аннотации `::error`, полные логи, таблица покрытия |
+| Quality CI: реакция на замечания (2) | найденные проблемы исправлены в истории коммитов |
+| Project CI: полезная автоматизация (4) | анализ влияния, шардированный прогон тестов, публикация отчёта |
+| Project CI: доступный и проверяемый результат (3) | артефакты, сводка прогона, страница для скачивания |
+| Идея, вклад, документация, декларация моделей (2) | этот файл, README, AI_MODELS.md |

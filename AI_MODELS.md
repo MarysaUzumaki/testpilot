@@ -1,32 +1,24 @@
-# AI model declaration
+# Декларация моделей ИИ
 
-This project was built with AI assistance. Below is a precise account of which models were
-used and for what. No model is used *inside* the application at runtime — TestPilot is
-deterministic static analysis and performs no inference.
+Проект сделан с помощью ИИ. Ниже точный список: какие модели и для чего использовались. Внутри самого приложения моделей нет, TestPilot это детерминированный статический анализ и никакого вывода не выполняет.
 
-## Models used during development
+## Модели, использованные при разработке
 
-| Model | Where it was used | What it produced |
+| Модель | Где | Что сделала |
 | --- | --- | --- |
-| Claude (Anthropic), agentic coding session | idea, architecture, all source code, tests, CI workflows, documentation | the whole initial implementation: `imports.py`, `graph.py`, `diff.py`, `analyze.py`, `report.py`, `html_report.py`, `cli.py`, the 89-test suite, both workflows, README/SUBMISSION |
+| Claude (Anthropic), агентная сессия | идея, архитектура, весь исходный код, тесты, CI, документация | вся начальная реализация: `imports.py`, `graph.py`, `diff.py`, `analyze.py`, `report.py`, `html_report.py`, `cli.py`, набор из 95 тестов, оба workflow, README, SUBMISSION и этот файл |
 
-## How the work was split
+## Как разделилась работа
 
-- **Human (student):** chose the topic, approved the design, defined the evaluation
-  criteria (what Quality CI must prove, what Project CI must produce), reviewed output,
-  decided what to keep and what to cut, owns the submission.
-- **AI:** wrote the code and tests, ran them locally, fixed the failures that the checks
-  surfaced (type errors, a deleted-test edge case, path-prefix bugs in the graph), and
-  drafted the documentation.
+- **Человек (студент):** выбрал тему, утвердил устройство, задал критерии оценки (что именно должен доказывать Quality CI и что обязан выдавать Project CI), проверил результат, решил, что оставить, а что убрать, отвечает за сдачу.
+- **ИИ:** написал код и тесты, прогнал их локально, исправил падения, которые нашли проверки (ошибки типов, пограничный случай с удалённым тестом, префиксы путей в графе), подготовил черновики документации.
 
-## Verification, not trust
+## Проверка, а не доверие
 
-Every claim in the README about behaviour is backed by a test in `tests/`, and the same
-checks run in CI on a clean runner. The workflow logs, not the AI's summary, are the source
-of truth for "it works".
+Каждое утверждение README о поведении подкреплено тестом в `tests/`, и те же проверки идут в CI на чистом раннере. Источник истины о том, что «оно работает» это журналы workflow, а не пересказ модели.
 
-## Not used
+## Что не использовалось
 
-- No LLM API is called by the application.
-- No model weights, training data or fine-tuning are part of this repository.
-- No secrets, API keys or personal data are committed.
+- Приложение не вызывает API языковых моделей.
+- В репозитории нет весов моделей, обучающих данных и дообучения.
+- Секретов, ключей API и персональных данных в репозитории нет.
