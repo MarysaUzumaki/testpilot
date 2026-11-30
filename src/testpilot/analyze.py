@@ -42,6 +42,7 @@ class ImpactReport:
     uncovered_modules: list[str] = field(default_factory=list)
     deleted_modules: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    reasons: dict[str, str] = field(default_factory=dict)
     total_tests: int = 0
 
     @property
@@ -99,11 +100,17 @@ def plan(index: SourceIndex, changes: list[ChangedFile]) -> ImpactReport:
 
     # A changed module's tests are its transitive importers, restricted to tests.
     selected = set(delta.test_files)
+    reasons: dict[str, str] = dict.fromkeys(sorted(delta.test_files), "changed directly")
     for module in sorted(delta.modules):
-        for importer in graph.importers_closure({module}):
+        for importer in sorted(graph.importers_closure({module})):
             path = index.path_for_module(importer)
-            if path and is_test_path(path) and importer not in delta.deleted:
-                selected.add(path)
+            if not path or not is_test_path(path) or importer in delta.deleted:
+                continue
+            selected.add(path)
+            if path in reasons:
+                continue
+            chain = graph.path_between(importer, module)
+            reasons[path] = f"via {' → '.join(chain)}" if chain else f"via {module}"
 
     test_modules = {
         module for module in graph.nodes if is_test_path(index.path_for_module(module) or "")
@@ -128,5 +135,6 @@ def plan(index: SourceIndex, changes: list[ChangedFile]) -> ImpactReport:
         uncovered_modules=uncovered,
         deleted_modules=sorted(delta.deleted),
         warnings=delta.warnings,
+        reasons=reasons,
         total_tests=len(all_tests),
     )

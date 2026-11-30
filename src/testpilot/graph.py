@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,28 @@ class ImportGraph:
 
     def imports_of(self, module: str) -> set[str]:
         return set(self.imports.get(module, ()))
+
+    def path_between(self, start: str, target: str) -> list[str] | None:
+        """Shortest import chain from ``start`` down to ``target``, or None.
+
+        Breadth-first over the forward edges, which is what makes the route the
+        shortest one. Cycles terminate because each module is visited once.
+        """
+        if start == target:
+            return [start]
+
+        queue: deque[list[str]] = deque([[start]])
+        seen: set[str] = {start}
+        while queue:
+            chain = queue.popleft()
+            for next_module in sorted(self.imports.get(chain[-1], ())):
+                if next_module == target:
+                    return [*chain, next_module]
+                if next_module in seen:
+                    continue
+                seen.add(next_module)
+                queue.append([*chain, next_module])
+        return None
 
     def importers_closure(self, seeds: Iterable[str]) -> set[str]:
         """Seeds plus every module that transitively imports one of them."""

@@ -15,6 +15,18 @@ def _bullet_list(items: list[str], empty: str) -> list[str]:
     return [f"- `{item}`" for item in items] + [""]
 
 
+def _tests_list(report: ImpactReport, empty: str) -> list[str]:
+    """Selected tests, with the import chain that pulled each one in."""
+    if not report.affected_tests:
+        return [f"_{empty}_", ""]
+    lines = []
+    for test in report.affected_tests:
+        reason = report.reasons.get(test)
+        suffix = f" — {reason}" if reason else ""
+        lines.append(f"- `{test}`{suffix}")
+    return [*lines, ""]
+
+
 def render_markdown(report: ImpactReport, title: str = "TestPilot impact report") -> str:
     """Human-readable report, safe to paste into a PR comment or CI summary."""
     lines: list[str] = [f"# {title}", ""]
@@ -36,7 +48,7 @@ def render_markdown(report: ImpactReport, title: str = "TestPilot impact report"
         *_bullet_list(report.changed_modules, "none"),
         "## Tests to run",
         "",
-        *_bullet_list(report.affected_tests, "none — changes are not covered"),
+        *_tests_list(report, "none — changes are not covered"),
         "## Untested changes",
         "",
         *_bullet_list(report.uncovered_modules, "every changed module is covered"),
@@ -59,6 +71,7 @@ def render_json(report: ImpactReport) -> str:
         "affected_tests": report.affected_tests,
         "changed_modules": report.changed_modules,
         "deleted_modules": report.deleted_modules,
+        "reasons": dict(sorted(report.reasons.items())),
         "total_tests": report.total_tests,
         "uncovered_modules": report.uncovered_modules,
         "warnings": report.warnings,

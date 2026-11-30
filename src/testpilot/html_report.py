@@ -82,7 +82,16 @@ def render_html(report: ImpactReport, *, title: str, context: dict[str, str]) ->
 
 <section>
 <h2>Tests to run</h2>
-{_items(report.affected_tests, "ok", "No tests selected for this diff.")}
+{
+        _items(
+            [
+                f"{test}  —  {report.reasons[test]}" if test in report.reasons else test
+                for test in report.affected_tests
+            ],
+            "ok",
+            "No tests selected for this diff.",
+        )
+    }
 </section>
 
 <section>
@@ -140,5 +149,6 @@ def report_from_json(payload: str) -> ImpactReport:
         uncovered_modules=list(data.get("uncovered_modules", [])),
         deleted_modules=list(data.get("deleted_modules", [])),
         warnings=list(data.get("warnings", [])),
+        reasons={str(k): str(v) for k, v in (data.get("reasons") or {}).items()},
         total_tests=int(data.get("total_tests", 0)),
     )
