@@ -47,9 +47,11 @@
 
 ### Успешные прогоны
 
-- Quality CI, последний зелёный: <https://github.com/MarysaUzumaki/testpilot/actions/workflows/quality-ci.yml>
-- Project CI, последний зелёный: <https://github.com/MarysaUzumaki/testpilot/actions/workflows/project-ci.yml>
-- Артефакт Project CI: вкладка Artifacts у любого зелёного прогона, имя `testpilot-impact-<sha>`
+- Quality CI, зелёный прогон: <https://github.com/MarysaUzumaki/testpilot/actions/runs/46483450268>
+- Project CI, зелёный прогон со всеми тремя шардами: <https://github.com/MarysaUzumaki/testpilot/actions/runs/46483450423>
+- В этом прогоне выбрано 8 тестов из 11, все три шарда выполнились, артефакты `testpilot-impact-9dd102d…` и `testpilot-site-9dd102d…` лежат внизу страницы прогона.
+
+Свежие прогоны всегда видно на вкладке Actions: [Quality CI](https://github.com/MarysaUzumaki/testpilot/actions/workflows/quality-ci.yml), [Project CI](https://github.com/MarysaUzumaki/testpilot/actions/workflows/project-ci.yml).
 
 ## 4. Документация и декларация моделей
 
