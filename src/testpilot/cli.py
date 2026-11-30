@@ -10,6 +10,7 @@ from pathlib import Path
 from testpilot.analyze import ImpactReport, plan
 from testpilot.diff import parse_diff
 from testpilot.graph import scan_sources
+from testpilot.html_report import write_html
 from testpilot.report import render_json, render_markdown, render_matrix
 
 __all__ = ["main"]
@@ -41,6 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", metavar="FILE", help="write the Markdown report here")
     parser.add_argument("--json", metavar="FILE", help="write the JSON report here")
+    parser.add_argument("--html", metavar="FILE", help="write a self-contained HTML report here")
     parser.add_argument("--matrix", metavar="FILE", help="write a CI job matrix here")
     parser.add_argument("--shards", type=int, default=1, help="matrix shard count (default: 1)")
     parser.add_argument(
@@ -108,6 +110,18 @@ def _report(args: argparse.Namespace) -> tuple[ImpactReport, int]:
         target = Path(args.json)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(render_json(report), encoding="utf-8")
+
+    if args.html:
+        write_html(
+            report,
+            Path(args.html),
+            title=args.title,
+            context={
+                "revision": args.git_range or "diff file",
+                "root": str(root),
+                "shards": str(args.shards),
+            },
+        )
 
     if args.matrix:
         target = Path(args.matrix)

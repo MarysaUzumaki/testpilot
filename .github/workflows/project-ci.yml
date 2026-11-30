@@ -1,0 +1,146 @@
+name: Project CI
+
+# Real work, real artefact. On every push to main (and on demand) this workflow:
+#   1. analyses the diff against the parent commit,
+#   2. publishes an HTML/Markdown/JSON impact report,
+#   3. fans the selected tests out across shards,
+#   4. uploads everything as a downloadable artifact.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Base revision to diff against (default: parent commit)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  analyze:
+    name: "Analyse impact and publish report"
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.impact.outputs.matrix }}
+      selected: ${{ steps.impact.outputs.selected }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: pip install -e ".[dev]"
+
+      - name: Determine the diff range
+        id: range
+        run: |
+          BASE="${{ github.event.inputs.base }}"
+          if [ -z "$BASE" ]; then
+            if git rev-parse HEAD~1 >/dev/null 2>&1; then
+              BASE="$(git rev-parse HEAD~1)"
+            else
+              BASE="$(git rev-list --max-parents=0 HEAD | tail -1)"
+            fi
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Using base revision: $BASE"
+
+      - name: "Project step: compute the change-impact report"
+        id: impact
+        run: |
+          mkdir -p artifacts
+          testpilot \
+            --root . \
+            --git-range "${{ steps.range.outputs.base }}..HEAD" \
+            --out artifacts/impact.md \
+            --json artifacts/impact.json \
+            --html artifacts/impact.html \
+            --matrix artifacts/matrix.json \
+            --shards 3 \
+            --title "TestPilot impact — ${GITHUB_SHA::7}"
+          SELECTED=$(python -c "import json;print(len(json.load(open('artifacts/impact.json'))['affected_tests']))")
+          echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$(cat artifacts/matrix.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: "Publish the report to the workflow summary"
+        run: cat artifacts/impact.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "Upload the impact artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: testpilot-impact-${{ github.sha }}
+          path: artifacts/
+          retention-days: 90
+          if-no-files-found: error
+
+  run-selected-tests:
+    name: "Run selected tests (shard ${{ matrix.shard }})"
+    needs: analyze
+    if: needs.analyze.outputs.selected != '0'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.analyze.outputs.matrix || '{"include":[]}') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: "Run only the tests TestPilot selected for this shard"
+        run: |
+          echo "Shard ${{ matrix.shard }} → ${{ matrix.tests }}"
+          pytest -q -p no:cacheprovider ${{ matrix.tests }} \
+            --junitxml="junit-shard-${{ matrix.shard }}.xml"
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-shard-${{ matrix.shard }}
+          path: junit-shard-*.xml
+          if-no-files-found: warn
+
+  publish:
+    name: "Assemble the downloadable site"
+    needs: [analyze, run-selected-tests]
+    if: always() && needs.analyze.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: testpilot-impact-${{ github.sha }}
+          path: site
+      - name: Add a run index page
+        run: |
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8">
+          <title>TestPilot — latest impact report</title>
+          <meta http-equiv="refresh" content="0; url=impact.html">
+          <p><a href="impact.html">Open the impact report</a></p>
+          HTML
+          ls -la site
+      - name: "Upload the assembled site"
+        uses: actions/upload-artifact@v4
+        with:
+          name: testpilot-site-${{ github.sha }}
+          path: site/
+          retention-days: 90

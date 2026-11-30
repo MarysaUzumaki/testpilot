@@ -21,6 +21,20 @@ def is_test_path(path: str) -> bool:
     return parts[-1].startswith("test_") or parts[-1].endswith("_test.py")
 
 
+def is_infrastructure_module(module: str, known: set[str]) -> bool:
+    """Package ``__init__`` and ``__main__`` are never imported by name.
+
+    ``pkg/__init__.py`` is executed implicitly by ``import pkg.sub`` and
+    ``pkg/__main__.py`` only by ``python -m pkg``, so static importers of those
+    modules legitimately do not exist. Flagging them as untested would be noise.
+    """
+    if module.endswith(".__main__") or module == "__main__":
+        return True
+    if not module:
+        return False
+    return any(other.startswith(module + ".") for other in known)
+
+
 @dataclass(frozen=True)
 class ImpactReport:
     changed_modules: list[str] = field(default_factory=list)
@@ -104,7 +118,12 @@ def plan(index: SourceIndex, changes: list[ChangedFile]) -> ImpactReport:
         module for module in index.graph.nodes if is_test_path(index.path_for_module(module) or "")
     }
     covered = index.graph.importers_closure(covered_seeds) & test_modules
-    uncovered = sorted(module for module in covered_seeds if module not in covered)
+    known_modules = set(index.graph.nodes)
+    uncovered = sorted(
+        module
+        for module in covered_seeds
+        if module not in covered and not is_infrastructure_module(module, known_modules)
+    )
 
     all_tests = sorted(path for path, module in index.files.items() if is_test_path(path))
 

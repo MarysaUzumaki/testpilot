@@ -1,0 +1,118 @@
+name: Quality CI
+
+# Runs on every push and every pull request. Each job checks a different property of
+# the project and prints what it checked, with which command, and the full output.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  lint:
+    name: "Lint & format (ruff)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: "Check: ruff check — style and correctness rules"
+        run: |
+          echo "::group::ruff version"
+          ruff --version
+          echo "::endgroup::"
+          ruff check --output-format=github .
+      - name: "Check: ruff format — files are formatted"
+        run: ruff format --check --diff .
+
+  types:
+    name: "Static types (mypy --strict)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: "Check: mypy --strict over src and tests"
+        run: mypy --show-error-codes --pretty
+
+  unit-tests:
+    name: "Behaviour (pytest + coverage gate)"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: "Check: pytest with a 90% coverage gate"
+        run: |
+          echo "Python: $(python -V)"
+          pytest -q --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=90
+      - name: "Publish coverage XML"
+        if: always() && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: warn
+
+  self-analysis:
+    name: "Self-analysis: TestPilot on its own diff"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Resolve the base revision
+        id: base
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            echo "sha=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          elif git rev-parse HEAD~1 >/dev/null 2>&1; then
+            echo "sha=$(git rev-parse HEAD~1)" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: "Check: every changed source module is covered by a test"
+        run: |
+          echo "Analysing diff ${{ steps.base.outputs.sha }}..HEAD with TestPilot."
+          if [ -z "${{ steps.base.outputs.sha }}" ]; then
+            echo "No parent commit (initial push) — analysing the full history snapshot."
+            testpilot --root . --git-range HEAD --title "Self-analysis (initial commit)"
+          else
+            testpilot --root . --git-range "${{ steps.base.outputs.sha }}..HEAD" \
+              --title "Self-analysis (changed modules vs tests)" \
+              --fail-on-uncovered
+          fi
