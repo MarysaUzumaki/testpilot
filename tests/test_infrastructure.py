@@ -50,3 +50,24 @@ def test_orphan_module_still_flagged(tmp_path: Path) -> None:
     report = plan(index, [ChangedFile(path="src/pkg/orphan.py", added=(1,))])
 
     assert report.uncovered_modules == ["pkg.orphan"]
+
+
+def test_module_imported_by_a_test_is_not_flagged(tmp_path: Path) -> None:
+    """Regression: a changed module that imports the package was reported untested."""
+    root = tmp_path / "src"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "pkg" / "engine.py").write_text("def run() -> int:\n    return 1\n", encoding="utf-8")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_engine.py").write_text(
+        "from pkg.engine import run\n\n\ndef test_run() -> None:\n    assert run() == 1\n",
+        encoding="utf-8",
+    )
+
+    index = scan_sources([root, tests])
+    report = plan(index, [ChangedFile(path="src/pkg/engine.py", added=(1,))])
+
+    assert report.changed_modules == ["pkg.engine"]
+    assert report.uncovered_modules == []
+    assert report.affected_tests == ["tests/test_engine.py"]

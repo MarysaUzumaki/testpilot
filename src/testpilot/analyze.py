@@ -117,12 +117,15 @@ def plan(index: SourceIndex, changes: list[ChangedFile]) -> ImpactReport:
     test_modules = {
         module for module in index.graph.nodes if is_test_path(index.path_for_module(module) or "")
     }
-    covered = index.graph.importers_closure(covered_seeds) & test_modules
     known_modules = set(index.graph.nodes)
+
+    def covered_by_a_test(module: str) -> bool:
+        return bool(index.graph.importers_closure({module}) & test_modules)
+
     uncovered = sorted(
         module
         for module in covered_seeds
-        if module not in covered and not is_infrastructure_module(module, known_modules)
+        if not covered_by_a_test(module) and not is_infrastructure_module(module, known_modules)
     )
 
     all_tests = sorted(path for path, module in index.files.items() if is_test_path(path))
